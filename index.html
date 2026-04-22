@@ -1,0 +1,1184 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <title>📚 My Library System</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Mitr:wght@300;400;500;600&display=swap" rel="stylesheet">
+    <style>
+        * { font-family: 'Mitr', sans-serif !important; }
+        body { background-color: #fefce8; color: #854d0e; padding: 20px; }
+        .card-book { background: white; border: 2px solid #fde68a; border-radius: 20px; padding: 20px; display: flex; flex-direction: column; min-height: 350px; transition: 0.3s; }
+        .is-borrowed { background: #e5e7eb !important; border-color: #d1d5db !important; opacity: 0.8; }
+        input { width: 100%; padding: 10px 20px !important; border: 2px solid #fde68a; border-radius: 10px; margin-bottom: 8px; outline: none; }
+        label { font-size: 11px; font-weight: bold; color: #92400e; }
+        .tab-btn { padding: 8px 18px; border-radius: 20px; font-weight: bold; font-size: 13px; transition: 0.2s; }
+        .tab-btn.active { background: #b45309; color: white; }
+        .tab-btn:not(.active) { background: #fef3c7; color: #92400e; }
+        #historyTable th { background: #fef3c7; }
+        .htab-btn { background: #fef3c7; color: #92400e; }
+        .htab-active { background: #b45309 !important; color: white !important; }
+        .popular-card { background: white; border: 2px solid #fde68a; border-radius: 16px; padding: 16px; transition: 0.2s; }
+        .popular-card:hover { border-color: #f59e0b; box-shadow: 0 4px 12px #fde68a88; }
+        #historyTable tr:hover td { background: #fffbeb; }
+
+        /* Search with X button */
+        .search-wrap { position: relative; display: inline-flex; align-items: center; width: 100%; }
+        .search-wrap input { padding-right: 36px !important; margin-bottom: 0 !important; }
+        .search-wrap .clear-btn {
+            position: absolute; right: 12px; top: 50%; transform: translateY(-50%);
+            display: none; background: #d1d5db; border: none; border-radius: 50%;
+            width: 20px; height: 20px; font-size: 11px; font-weight: bold;
+            color: #374151; cursor: pointer; line-height: 1;
+            align-items: center; justify-content: center;
+            transition: background 0.15s;
+        }
+        .search-wrap .clear-btn:hover { background: #9ca3af; color: white; }
+        .search-wrap .clear-btn.visible { display: flex; }
+    </style>
+</head>
+<body>
+<div class="max-w-6xl mx-auto">
+
+    <header class="flex flex-col md:flex-row justify-between items-center mb-6 gap-4">
+        <h1 class="text-4xl font-bold">📖 My Library</h1>
+        <div class="flex flex-wrap gap-2 justify-center">
+            <button onclick="setTab('all')"      id="tab-all"      class="tab-btn active">📚 หนังสือทั้งหมด</button>
+            <button onclick="setTab('borrowed')" id="tab-borrowed" class="tab-btn">🔖 ที่ถูกยืม</button>
+            <button onclick="setTab('history')"  id="tab-history"  class="tab-btn">📋 ประวัติการยืม</button>
+            <button onclick="setTab('stats')"    id="tab-stats"    class="tab-btn">📊 สถิติ</button>
+            <button onclick="openModal('addModal')" class="bg-blue-500 text-white px-5 py-2 rounded-full font-bold shadow-md">+ เพิ่มหนังสือ</button>
+        </div>
+        <button onclick="logout()" class="bg-red-100 text-red-600 px-5 py-2 rounded-full font-bold shadow-sm hover:bg-red-200 transition">
+    ออกจากระบบ
+</button>
+    </header>
+    
+
+    <!-- หนังสือทั้งหมด -->
+    <div id="view-all">
+        <div class="mb-6 flex justify-end">
+            <div class="search-wrap w-full md:w-80">
+                <input type="text" id="searchInput" oninput="renderAll();toggleClear('searchInput','clearAll')" placeholder="🔍 ค้นหาชื่อหนังสือ, ผู้แต่ง, หรือ ISBN..." class="!rounded-full shadow-sm">
+                <button id="clearAll" class="clear-btn" onclick="clearSearch('searchInput','clearAll',renderAll)">✕</button>
+            </div>
+        </div>
+        <div id="bookGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6"></div>
+    </div>
+
+    <!-- หนังสือที่ถูกยืม -->
+    <div id="view-borrowed" class="hidden">
+        <div class="mb-6 flex justify-end">
+            <div class="search-wrap w-full md:w-80">
+                <input type="text" id="searchBorrowed" oninput="renderBorrowed();toggleClear('searchBorrowed','clearBorrowed')" placeholder="🔍 ค้นหาหนังสือที่ถูกยืม..." class="!rounded-full shadow-sm">
+                <button id="clearBorrowed" class="clear-btn" onclick="clearSearch('searchBorrowed','clearBorrowed',renderBorrowed)">✕</button>
+            </div>
+        </div>
+        <div id="borrowedGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6"></div>
+    </div>
+
+    <div id="view-history" class="hidden">
+
+        <!-- Toolbar -->
+        <div class="bg-white rounded-2xl shadow border border-yellow-200 p-4 mb-4">
+            <div class="flex flex-col md:flex-row gap-3 items-stretch md:items-center">
+                <div class="search-wrap flex-1">
+                    <span class="absolute left-3 top-1/2 -translate-y-1/2 text-amber-400 text-sm pointer-events-none" style="z-index:1">🔍</span>
+                    <input type="text" id="histSearch" oninput="applyHistoryFilters();toggleClear('histSearch','clearHist')"
+                        placeholder="ค้นหาชื่อหนังสือ, ผู้ยืม, เบอร์..."
+                        class="!pl-8 !rounded-xl !border-yellow-300 text-sm">
+                    <button id="clearHist" class="clear-btn" onclick="clearSearch('histSearch','clearHist',applyHistoryFilters)">✕</button>
+                </div>
+                <div class="flex gap-2 flex-wrap">
+                    <button onclick="setHistTab('all')"      id="htab-all"      class="htab-btn htab-active px-4 py-2 rounded-xl text-xs font-bold transition">ทั้งหมด</button>
+                    <button onclick="setHistTab('borrowed')" id="htab-borrowed" class="htab-btn px-4 py-2 rounded-xl text-xs font-bold transition">🔴 ยังยืมอยู่</button>
+                    <button onclick="setHistTab('returned')" id="htab-returned" class="htab-btn px-4 py-2 rounded-xl text-xs font-bold transition">🟢 คืนแล้ว</button>
+                    <button onclick="setHistTab('popular')"  id="htab-popular"  class="htab-btn px-4 py-2 rounded-xl text-xs font-bold transition">🏆 ยืมบ่อย</button>
+                </div>
+                <select id="histSort" onchange="applyHistoryFilters()" class="border-2 border-yellow-300 rounded-xl px-3 py-2 text-xs font-bold bg-yellow-50 text-amber-900 outline-none">
+                    <option value="newest">🕐 ล่าสุดก่อน</option>
+                    <option value="oldest">🕐 เก่าสุดก่อน</option>
+                    <option value="title">📖 ชื่อหนังสือ A-Z</option>
+                    <option value="borrower">👤 ชื่อผู้ยืม</option>
+                    <option value="days_desc">📅 ยืมนานสุด</option>
+                </select>
+            </div>
+            <div class="flex gap-3 mt-3 flex-wrap" id="histSummary"></div>
+        </div>
+
+        <!-- Table view -->
+        <div id="histTableView" class="bg-white rounded-2xl shadow overflow-hidden border border-yellow-200">
+            <div class="overflow-x-auto">
+                <table id="historyTable" class="w-full text-xs border-collapse">
+                    <thead>
+                        <tr class="bg-yellow-50 text-amber-800">
+                            <th class="px-4 py-3 text-left font-bold">#</th>
+                            <th class="px-4 py-3 text-left font-bold">📖 ชื่อหนังสือ</th>
+                            <th class="px-4 py-3 text-left font-bold">👤 ผู้ยืม</th>
+                            <th class="px-4 py-3 text-left font-bold">📞 เบอร์</th>
+                            <th class="px-4 py-3 text-left font-bold">💬 Line / FB</th>
+                            <th class="px-4 py-3 text-left font-bold">📅 วันที่ยืม</th>
+                            <th class="px-4 py-3 text-center font-bold">⏱️ ระยะเวลา</th>
+                            <th class="px-4 py-3 text-left font-bold">📅 วันที่คืน</th>
+                            <th class="px-4 py-3 text-center font-bold">สถานะ</th>
+                        </tr>
+                    </thead>
+                    <tbody id="historyBody">
+                        <tr><td colspan="9" class="text-center py-8 text-gray-400">กำลังโหลด...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <div id="histPager" class="flex items-center justify-between px-6 py-3 border-t border-yellow-100 text-xs text-amber-700"></div>
+        </div>
+
+        <!-- Popular books view -->
+        <div id="histPopularView" class="hidden">
+            <div class="bg-white rounded-2xl shadow border border-yellow-200 p-6">
+                <h3 class="text-lg font-bold text-orange-700 mb-4">🏆 หนังสือที่ถูกยืมบ่อยที่สุด</h3>
+                <div id="popularGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- ── Stats View ─────────────────────────────────── -->
+    <div id="view-stats" class="hidden">
+        <div class="bg-white rounded-2xl shadow border border-yellow-200 p-6 mb-6">
+            <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-6">
+                <h2 class="text-xl font-bold text-orange-700">📊 Top 5 หนังสือยืมมากที่สุด</h2>
+                <div class="flex items-center gap-3">
+                    <label class="text-sm font-bold text-amber-800">เดือน:</label>
+                    <select id="statsMonthSelect" onchange="renderStats()" class="border-2 border-yellow-300 rounded-xl px-3 py-2 text-sm font-bold bg-yellow-50 text-amber-900 outline-none">
+                    </select>
+                </div>
+            </div>
+
+            <!-- Bar Chart -->
+            <div id="statsChartWrap" class="relative w-full" style="min-height:320px;">
+                <canvas id="statsChart" style="width:100%;height:320px;"></canvas>
+            </div>
+
+            <!-- Table below chart -->
+            <div class="mt-8 overflow-x-auto">
+                <table class="w-full text-sm border-collapse">
+                    <thead>
+                        <tr class="bg-yellow-50">
+                            <th class="px-4 py-3 text-left rounded-tl-xl text-amber-800">อันดับ</th>
+                            <th class="px-4 py-3 text-left text-amber-800">ชื่อหนังสือ</th>
+                            <th class="px-4 py-3 text-center text-amber-800">จำนวนครั้งที่ยืม</th>
+                            <th class="px-4 py-3 text-left rounded-tr-xl text-amber-800">สัดส่วน</th>
+                        </tr>
+                    </thead>
+                    <tbody id="statsTableBody"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+</div>
+
+<div id="borrowModal" class="fixed inset-0 bg-black/50 z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl p-8 w-full max-w-md shadow-2xl overflow-y-auto max-h-[90vh]">
+        <h2 class="text-2xl font-bold mb-4 text-orange-600">📥 บันทึกการยืม</h2>
+        <input type="hidden" id="b_id">
+        <input type="hidden" id="b_title">
+        <label>วันที่ยืม *</label>
+        <div class="flex gap-2 mb-2">
+            <select id="p_day" class="flex-1 border-2 border-yellow-300 rounded-xl px-2 py-2 text-sm font-bold bg-yellow-50 text-amber-900 outline-none"></select>
+            <select id="p_month" class="flex-1 border-2 border-yellow-300 rounded-xl px-2 py-2 text-sm font-bold bg-yellow-50 text-amber-900 outline-none"></select>
+            <select id="p_year" class="flex-1 border-2 border-yellow-300 rounded-xl px-2 py-2 text-sm font-bold bg-yellow-50 text-amber-900 outline-none"></select>
+        </div>
+
+        <label>ชื่อผู้ยืม *</label><input type="text" id="p_name" placeholder="ชื่อ-นามสกุล">
+        <label>เบอร์โทร *</label><input type="tel" id="p_tel" placeholder="0812345678" inputmode="numeric" pattern="[0-9]*" oninput="this.value=this.value.replace(/[^0-9]/g,'')">
+        <label>Facebook</label><input type="text" id="p_fb" placeholder="facebook.com/...">
+        <label>Line ID</label><input type="text" id="p_line" placeholder="Line ID">
+        <label>IG</label><input type="text" id="p_ig" placeholder="@instagram">
+        <div class="flex gap-2 mt-4">
+            <button onclick="submitBorrow()" class="flex-1 bg-yellow-500 text-white py-3 rounded-xl font-bold">ยืนยัน</button>
+            <button onclick="closeModal('borrowModal')" class="flex-1 bg-gray-100 py-3 rounded-xl font-bold">ยกเลิก</button>
+        </div>
+    </div>
+</div>
+
+<!-- Modal ยืนยันคืนหนังสือ -->
+<div id="returnModal" class="fixed inset-0 bg-black/50 z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl p-8 w-full max-w-sm shadow-2xl text-center">
+        <div class="text-5xl mb-3">📗</div>
+        <h2 class="text-xl font-bold mb-1 text-green-700">ยืนยันการคืนหนังสือ</h2>
+        <p class="text-sm text-gray-500 mb-1">คุณต้องการคืนหนังสือ</p>
+        <p class="font-bold text-orange-700 mb-5" id="returnBookTitle"></p>
+        <div class="flex gap-3">
+            <button onclick="closeModal('returnModal')" class="flex-1 bg-gray-100 text-gray-600 py-3 rounded-xl font-bold">ยกเลิก</button>
+            <button onclick="confirmReturn()" class="flex-1 bg-green-500 text-white py-3 rounded-xl font-bold">✅ ยืนยันคืน</button>
+        </div>
+    </div>
+</div>
+
+<!-- Modal ยืนยันลบหนังสือ -->
+<div id="deleteModal" class="fixed inset-0 bg-black/50 z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl p-8 w-full max-w-sm shadow-2xl text-center">
+        <div class="text-5xl mb-3">🗑️</div>
+        <h2 class="text-xl font-bold mb-1 text-red-600">ยืนยันการลบหนังสือ</h2>
+        <p class="text-sm text-gray-500 mb-1">คุณต้องการลบหนังสือ</p>
+        <p class="font-bold text-orange-700 mb-2" id="deleteBookTitle"></p>
+        <p class="text-xs text-red-400 mb-5">⚠️ ไม่สามารถกู้คืนได้ หลังจากลบแล้ว</p>
+        <div class="flex gap-3">
+            <button onclick="closeModal('deleteModal')" class="flex-1 bg-gray-100 text-gray-600 py-3 rounded-xl font-bold">ยกเลิก</button>
+            <button onclick="confirmDelete()" class="flex-1 bg-red-500 text-white py-3 rounded-xl font-bold">🗑️ ยืนยันลบ</button>
+        </div>
+    </div>
+</div>
+
+<div id="addModal" class="fixed inset-0 bg-black/50 z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl p-8 w-full max-w-md shadow-2xl">
+        <h2 class="text-2xl font-bold mb-4 text-blue-600">➕ เพิ่มหนังสือใหม่</h2>
+        <label>ชื่อหนังสือ *</label><input type="text" id="a_title">
+        <label>ผู้แต่ง *</label><input type="text" id="a_author">
+        <label>สำนักพิมพ์</label><input type="text" id="a_pub">
+        <label>ภาษา</label><input type="text" id="a_lang">
+        <label>ISBN</label><input type="text" id="a_isbn" inputmode="numeric" pattern="[0-9]*" oninput="this.value=this.value.replace(/[^0-9]/g,'')">
+        <div class="flex gap-2 mt-4">
+            <button onclick="submitAdd()" class="flex-1 bg-blue-500 text-white py-3 rounded-xl font-bold">บันทึก</button>
+            <button onclick="closeModal('addModal')" class="flex-1 bg-gray-100 py-3 rounded-xl font-bold">ยกเลิก</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    let books = [];
+    let currentTab = 'all';
+
+    // [BUG FIX #1] ย้าย MONTH_TH มาไว้บนสุด เพราะ formatDateShort() ใช้ก่อน declare (ทำให้พัง เมื่อ minify หรือ strict mode)
+    const MONTH_TH = ['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.',
+                       'ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
+
+    // ── Clear Search helpers ──────────────────────────────
+    function toggleClear(inputId, btnId) {
+        const val = document.getElementById(inputId)?.value || '';
+        const btn = document.getElementById(btnId);
+        if (btn) btn.classList.toggle('visible', val !== '');
+    }
+    function clearSearch(inputId, btnId, callback) {
+        const el = document.getElementById(inputId);
+        if (el) { el.value = ''; el.focus(); }
+        const btn = document.getElementById(btnId);
+        if (btn) btn.classList.remove('visible');
+        if (callback) callback();
+    }
+    // ── Tab ──────────────────────────────────────────────
+    function setTab(tab) {
+        currentTab = tab;
+        ['all','borrowed','history','stats'].forEach(t => {
+            document.getElementById('tab-' + t)?.classList.remove('active');
+        });
+        document.getElementById('tab-' + tab)?.classList.add('active');
+
+        document.getElementById('view-all').classList.toggle('hidden',      tab !== 'all');
+        document.getElementById('view-borrowed').classList.toggle('hidden', tab !== 'borrowed');
+        document.getElementById('view-history').classList.toggle('hidden',  tab !== 'history');
+        document.getElementById('view-stats').classList.toggle('hidden',    tab !== 'stats');
+
+        if (tab === 'history') {
+            loadHistory();
+        } else if (tab === 'stats') {
+            loadStats();
+        } else if (tab === 'borrowed') {
+            renderBorrowed();
+        } else {
+            renderAll();
+        }
+    }
+    // ── Auth Guard: เช็ค session ก่อนโหลดหน้า ──────────────
+    async function checkAuth() {
+        try {
+            const res = await fetch('auth.php?t=' + Date.now());
+            if (!res.ok) {
+                window.location.replace('login.php');
+                return false;
+            }
+            const data = await res.json();
+            if (!data.logged_in) {
+                window.location.replace('login.php');
+                return false;
+            }
+            return true;
+        } catch (e) {
+            // FIX #11: network error = ไม่ให้ผ่าน เพื่อความปลอดภัย
+            window.location.replace('login.php');
+            return false;
+        }
+    }
+
+    // ── Session Polling: เช็คทุก 30 วินาที ──────────────────
+    // ถ้า session หมดหรือถูก logout จากที่อื่น → redirect ทันที
+    let _authPollTimer = null;
+    function startAuthPolling() {
+        _authPollTimer = setInterval(async () => {
+            const ok = await checkAuth();
+            if (!ok) clearInterval(_authPollTimer);
+        }, 30000); // 30 วินาที
+    }
+
+    // ── Logout ────────────────────────────────────────────
+    function logout() {
+        clearInterval(_authPollTimer);
+        window.location.href = 'logout.php';
+    }
+
+    // ── Books_data.php ────────────────────────────────────
+    async function fetchBooks() {
+        try {
+            const res = await fetch('Books_data.php?t=' + Date.now());
+            if (!res.ok) {
+                if (res.status === 401) { window.location.replace('login.php'); return; }
+                console.error('fetchBooks HTTP error:', res.status);
+                return; // ไม่แตะ books array เลย เพื่อป้องกันข้อมูลหาย
+            }
+            const data = await res.json();
+            if (Array.isArray(data)) {
+                books = data; // รับเฉพาะ array เท่านั้น
+            } else {
+                console.error('fetchBooks: response is not an array', data);
+                return;
+            }
+        } catch (e) {
+            console.error('fetchBooks error:', e);
+            return;
+        }
+        renderAll();
+        if (currentTab === 'borrowed') renderBorrowed();
+    }
+
+    async function syncBooks() {
+        try {
+            const res = await fetch('Books_data.php', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(books)
+            });
+            if (!res.ok) {
+                if (res.status === 401) { window.location.replace('login.php'); return; }
+                console.error('syncBooks HTTP error:', res.status);
+                return;
+            }
+        } catch (e) {
+            console.error('syncBooks error:', e);
+            return;
+        }
+        await fetchBooks();
+    }
+
+    // ── borrow.php ────────────────────────────────────────
+    // [BUG FIX #8] ป้องกัน double-submit: กดปุ่มซ้ำๆ ก่อน async เสร็จ
+    let _isSubmitting = false;
+
+    async function postBorrow(action, payload) {
+        try {
+            const res = await fetch('borrow.php', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action, ...payload })
+            });
+            if (!res.ok && res.status === 401) { window.location.replace('login.php'); }
+        } catch (e) {
+            console.error('postBorrow error:', e);
+        }
+    }
+
+    // ── History State ─────────────────────────────────────
+    let _historyData = [];
+    let _histTab = 'all';
+    let _histPage = 1;
+    const HIST_PAGE_SIZE = 20;
+
+    function setHistTab(tab) {
+        _histTab = tab;
+        _histPage = 1;
+        ['all','borrowed','returned','popular'].forEach(t => {
+            document.getElementById('htab-' + t)?.classList.remove('htab-active');
+        });
+        document.getElementById('htab-' + tab)?.classList.add('htab-active');
+
+        const tableView   = document.getElementById('histTableView');
+        const popularView = document.getElementById('histPopularView');
+        const sortEl      = document.getElementById('histSort');
+        const searchEl    = document.getElementById('histSearch');
+
+        if (tab === 'popular') {
+            tableView.classList.add('hidden');
+            popularView.classList.remove('hidden');
+            renderPopular();
+        } else {
+            tableView.classList.remove('hidden');
+            popularView.classList.add('hidden');
+            applyHistoryFilters();
+        }
+    }
+
+    async function loadHistory() {
+        try {
+            const res = await fetch('borrow.php?filter=all&t=' + Date.now());
+            if (!res.ok) {
+                if (res.status === 401) { window.location.replace('login.php'); return; }
+                console.error('loadHistory error:', res.status);
+                return;
+            }
+            const data = await res.json();
+            _historyData = Array.isArray(data) ? data : [];
+        } catch (e) {
+            console.error('loadHistory fetch error:', e);
+            return;
+        }
+        renderHistSummary();
+        applyHistoryFilters();
+    }
+
+    function renderHistSummary() {
+        const total    = _historyData.length;
+        const borrowed = _historyData.filter(r => !r.return_date).length;
+        const returned = total - borrowed;
+        const titles   = new Set(_historyData.map(r => r.book_title)).size;
+        document.getElementById('histSummary').innerHTML = `
+            <span class="bg-amber-100 text-amber-800 px-3 py-1 rounded-full text-xs font-bold">📋 ทั้งหมด ${total} รายการ</span>
+            <span class="bg-red-100 text-red-700 px-3 py-1 rounded-full text-xs font-bold">🔴 ยังยืมอยู่ ${borrowed} เล่ม</span>
+            <span class="bg-green-100 text-green-700 px-3 py-1 rounded-full text-xs font-bold">🟢 คืนแล้ว ${returned} รายการ</span>
+            <span class="bg-blue-100 text-blue-700 px-3 py-1 rounded-full text-xs font-bold">📚 หนังสือ ${titles} ชื่อ</span>
+        `;
+    }
+
+    function applyHistoryFilters() {
+        const keyword = (document.getElementById('histSearch')?.value || '').toLowerCase();
+        const sort    = document.getElementById('histSort')?.value || 'newest';
+
+        let data = _historyData.filter(r => {
+            // tab filter
+            if (_histTab === 'borrowed' && r.return_date) return false;
+            if (_histTab === 'returned' && !r.return_date) return false;
+            // keyword
+            if (keyword) {
+                const name  = (r.borrower?.name || r.borrower_name || '').toLowerCase();
+                const title = (r.book_title || '').toLowerCase();
+                const tel   = (r.borrower?.tel || r.borrower_tel || '').toLowerCase();
+                if (!name.includes(keyword) && !title.includes(keyword) && !tel.includes(keyword)) return false;
+            }
+            return true;
+        });
+
+        // Sort
+        data = [...data].sort((a, b) => {
+            if (sort === 'newest') return new Date(b.borrow_date) - new Date(a.borrow_date);
+            if (sort === 'oldest') return new Date(a.borrow_date) - new Date(b.borrow_date);
+            if (sort === 'title')  return (a.book_title||'').localeCompare(b.book_title||'', 'th');
+            if (sort === 'borrower') {
+                const na = a.borrower?.name || a.borrower_name || '';
+                const nb = b.borrower?.name || b.borrower_name || '';
+                return na.localeCompare(nb, 'th');
+            }
+            if (sort === 'days_desc') {
+                const da = getDays(a); const db = getDays(b);
+                return db - da;
+            }
+            return 0;
+        });
+
+        renderHistTable(data);
+    }
+
+    function getDays(r) {
+        if (!r.borrow_date) return 0;
+        const b = new Date(r.borrow_date); b.setHours(0,0,0,0);
+        const end = r.return_date ? new Date(r.return_date) : new Date();
+        end.setHours(0,0,0,0);
+        return Math.floor((end - b) / 86400000) + 1;
+    }
+
+    function renderHistTable(data) {
+        const tbody = document.getElementById('historyBody');
+        const pager = document.getElementById('histPager');
+        const total = data.length;
+        const totalPages = Math.max(1, Math.ceil(total / HIST_PAGE_SIZE));
+        _histPage = Math.min(_histPage, totalPages);
+
+        const start = (_histPage - 1) * HIST_PAGE_SIZE;
+        const page  = data.slice(start, start + HIST_PAGE_SIZE);
+
+        if (!page.length) {
+            tbody.innerHTML = `<tr><td colspan="9" class="text-center py-10 text-gray-400">ไม่พบข้อมูลที่ค้นหา</td></tr>`;
+            pager.innerHTML = '';
+            return;
+        }
+
+        tbody.innerHTML = page.map((r, idx) => {
+            const isBorrowed = !r.return_date;
+            const rowNum = start + idx + 1;
+            const badge = isBorrowed
+                ? '<span class="bg-red-100 text-red-700 px-2 py-1 rounded-full text-[10px] font-bold">🔴 ยังยืมอยู่</span>'
+                : '<span class="bg-green-100 text-green-700 px-2 py-1 rounded-full text-[10px] font-bold">🟢 คืนแล้ว</span>';
+
+            const days = getDays(r);
+            let daysCell;
+            if (isBorrowed) {
+                const urgency = days > 30 ? 'text-red-600' : days > 14 ? 'text-orange-500' : 'text-amber-600';
+                daysCell = `<span class="font-bold ${urgency}">${days} วัน</span>`;
+            } else {
+                daysCell = `<span class="text-gray-500">${days} วัน</span>`;
+            }
+
+            const rowBg = isBorrowed ? 'bg-red-50/30' : '';
+            return `<tr class="border-t border-yellow-50 hover:bg-yellow-50 transition ${rowBg}">
+                <td class="px-4 py-2.5 text-gray-400 text-[10px]">${rowNum}</td>
+                <td class="px-4 py-2.5 font-bold text-amber-900 max-w-[160px]">
+                    <div class="truncate" title="${esc(r.book_title)}">${esc(r.book_title)}</div>
+                </td>
+                <td class="px-4 py-2.5">${esc(r.borrower?.name || r.borrower_name || '-')}</td>
+                <td class="px-4 py-2.5">${esc(r.borrower?.tel  || r.borrower_tel  || '-')}</td>
+                <td class="px-4 py-2.5 text-gray-500">
+                    ${esc(r.borrower?.line || r.borrower_line || '-')} / ${esc(r.borrower?.fb || r.borrower_fb || '-')}
+                </td>
+                <td class="px-4 py-2.5">${formatDateShort(r.borrow_date)}</td>
+                <td class="px-4 py-2.5 text-center">${daysCell}</td>
+                <td class="px-4 py-2.5">${r.return_date ? formatDateShort(r.return_date) : '-'}</td>
+                <td class="px-4 py-2.5 text-center">${badge}</td>
+            </tr>`;
+        }).join('');
+
+        // Pager
+        const prevBtn = _histPage > 1
+            ? `<button onclick="_histPage--;applyHistoryFilters()" class="px-3 py-1 bg-yellow-100 rounded-lg hover:bg-yellow-200 font-bold">◀</button>`
+            : `<span class="px-3 py-1 text-gray-300">◀</span>`;
+        const nextBtn = _histPage < totalPages
+            ? `<button onclick="_histPage++;applyHistoryFilters()" class="px-3 py-1 bg-yellow-100 rounded-lg hover:bg-yellow-200 font-bold">▶</button>`
+            : `<span class="px-3 py-1 text-gray-300">▶</span>`;
+
+        pager.innerHTML = `
+            <span class="text-gray-500">แสดง ${start+1}–${Math.min(start+HIST_PAGE_SIZE, total)} จาก ${total} รายการ</span>
+            <div class="flex gap-2 items-center">${prevBtn}<span>หน้า ${_histPage}/${totalPages}</span>${nextBtn}</div>
+        `;
+    }
+
+    function renderPopular() {
+        const countMap = {};
+        _historyData.forEach(r => {
+            const key = r.book_title || '-';
+            if (!countMap[key]) countMap[key] = { count: 0, active: 0 };
+            countMap[key].count++;
+            if (!r.return_date) countMap[key].active++;
+        });
+
+        const sorted = Object.entries(countMap).sort((a,b) => b[1].count - a[1].count);
+        const maxCount = sorted[0]?.[1].count || 1;
+        const medals = ['🥇','🥈','🥉'];
+        const colors = ['#f59e0b','#94a3b8','#b45309','#34d399','#60a5fa','#a78bfa'];
+
+        const grid = document.getElementById('popularGrid');
+        if (!sorted.length) {
+            grid.innerHTML = '<p class="text-gray-400 col-span-full text-center py-8">ไม่มีข้อมูล</p>';
+            return;
+        }
+
+        grid.innerHTML = sorted.map(([title, stat], i) => {
+            const pct = Math.round(stat.count / maxCount * 100);
+            const medal = medals[i] || `${i+1}.`;
+            const color = colors[i % colors.length];
+            return `<div class="popular-card">
+                <div class="flex items-start gap-2 mb-3">
+                    <span class="text-2xl">${medal}</span>
+                    <div class="flex-1 min-w-0">
+                        <p class="font-bold text-amber-900 text-sm leading-tight truncate" title="${esc(title)}">${esc(title)}</p>
+                        <p class="text-xs text-gray-400 mt-0.5">ยืมทั้งหมด ${parseInt(stat.count)} ครั้ง</p>
+                    </div>
+                </div>
+                <div class="w-full bg-gray-100 rounded-full h-2 mb-3 overflow-hidden">
+                    <div class="h-2 rounded-full transition-all" style="width:${pct}%;background:${color}"></div>
+                </div>
+                <div class="flex gap-2 flex-wrap">
+                    <span class="text-[10px] px-2 py-0.5 rounded-full font-bold text-white" style="background:${color}">${parseInt(stat.count)} ครั้ง</span>
+                    ${stat.active ? `<span class="text-[10px] px-2 py-0.5 rounded-full font-bold bg-red-100 text-red-600">🔴 ยืมอยู่ ${parseInt(stat.active)}</span>` : ''}
+                </div>
+            </div>`;
+        }).join('');
+    }
+
+    function formatDateShort(d) {
+        if (!d) return '-';
+        const dt  = new Date(d);
+        const day = dt.getDate();
+        const mo  = MONTH_TH[dt.getMonth()];
+        const yr  = dt.getFullYear() + 543;
+        const hh  = String(dt.getHours()).padStart(2,'0');
+        const mm  = String(dt.getMinutes()).padStart(2,'0');
+        return `${day} ${mo} ${yr} ${hh}:${mm}`;
+    }
+
+    function formatDate(d) {
+        if (!d) return '-';
+        return new Date(d).toLocaleString('th-TH', { dateStyle:'short', timeStyle:'short' });
+    }
+
+    // คำนวณจำนวนวันที่ยืม: วันที่ยืม = วันที่ 1, วันถัดไป = วันที่ 2 เป็นต้น
+    function calcDaysBorrowed(borrowDateStr) {
+        if (!borrowDateStr) return null;
+        const borrowDay = new Date(borrowDateStr);
+        // ตั้งเวลาเป็นเที่ยงคืนเพื่อนับเป็นวัน ไม่ใช่ชั่วโมง
+        borrowDay.setHours(0, 0, 0, 0);
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const diffDays = Math.floor((today - borrowDay) / (1000 * 60 * 60 * 24));
+        return diffDays + 1; // วันที่ยืม = วันที่ 1
+    }
+
+    function daysBorrowedLabel(borrowDateStr) {
+        const days = calcDaysBorrowed(borrowDateStr);
+        if (days === null) return '';
+        if (days === 1) return '📅 วันที่ 1 (ยืมวันนี้)';
+        return `📅 ยืมมาแล้ว ${days} วัน`;
+    }
+
+    // ── สร้าง card HTML ────────────────────────────────────
+    // [BUG FIX #2] เปลี่ยนจาก inline onclick ที่ใส่ title ลงใน string โดยตรง
+    // มาเป็น data-* attribute แทน เพื่อป้องกัน XSS และ syntax error
+    // เมื่อชื่อหนังสือมี quote, apostrophe, หรืออักขระพิเศษ
+    function buildCard(b) {
+        const isB = b.status === 'ถูกยืม';
+        const p   = b.last_borrower || {};
+        const daysBorrowed = isB && b.borrow_date ? daysBorrowedLabel(b.borrow_date) : '';
+        const safeId = String(b.id).replace(/[^a-zA-Z0-9_-]/g, '');
+        return `
+        <div class="card-book ${isB ? 'is-borrowed' : ''}">
+            <div class="flex-1">
+                <h3 class="text-lg font-bold mb-1 leading-tight">${esc(b.title)}</h3>
+                <p class="text-xs opacity-60 mb-3 italic">โดย: ${esc(b.author)}</p>
+                <div class="text-[10px] space-y-1 bg-yellow-50/50 p-2 rounded-lg border border-yellow-100 mb-4">
+                    <p><b>สำนักพิมพ์:</b> ${esc(b.publisher) || '-'}</p>
+                    <p><b>ภาษา:</b> ${esc(b.language) || '-'}</p>
+                    <p><b>ISBN:</b> ${esc(b.isbn) || '-'}</p>
+                </div>
+                ${isB ? `
+                <div class="text-[10px] space-y-1 bg-green-50 p-2 rounded-lg border border-green-100 mb-2">
+                    <p class="font-bold text-green-700">⏱️ ${daysBorrowed}</p>
+                    <p class="text-gray-500">วันที่ยืม: ${formatDate(b.borrow_date)}</p>
+                </div>` : ''}
+            </div>
+            <div class="mt-auto pt-4 border-t border-yellow-100">
+                ${isB ?
+                    `<div class="text-[10px] mb-3 space-y-1 bg-orange-50 p-2 rounded-lg border border-orange-100">
+                        <p class="font-bold text-orange-700">👤 ${esc(p.name) || '-'}</p>
+                        <p>📞 ${esc(p.tel) || '-'}</p>
+                        <p>FB: ${esc(p.fb) || '-'}</p>
+                        <p>Line: ${esc(p.line) || '-'} | IG: ${esc(p.ig) || '-'}</p>
+                     </div>
+                     <button data-action="return" data-id="${safeId}" class="w-full bg-green-600 text-white py-2 rounded-xl text-xs font-bold shadow-sm card-action-btn">คืนหนังสือ</button>` :
+                    `<div class="text-[10px] mb-3 opacity-40 italic">ผู้ยืมล่าสุด: ${esc(p.name) || 'ไม่มี'}</div>
+                     <div class="flex gap-2">
+                       <button data-action="borrow" data-id="${safeId}" class="flex-1 bg-yellow-500 text-white py-2 rounded-xl text-xs font-bold shadow-sm card-action-btn">ยืมหนังสือ</button>
+                       <button data-action="delete" data-id="${safeId}" class="bg-red-100 hover:bg-red-200 text-red-600 px-3 py-2 rounded-xl text-xs font-bold shadow-sm transition card-action-btn" title="ลบหนังสือ">🗑️</button>
+                     </div>`
+                }
+            </div>
+        </div>`;
+    }
+
+    // ── Render หนังสือทั้งหมด ──────────────────────────────
+    function renderAll() {
+        const grid    = document.getElementById('bookGrid');
+        const keyword = document.getElementById('searchInput')?.value.toLowerCase() || '';
+        const filtered = books.filter(b =>
+            (b.title  && b.title.toLowerCase().includes(keyword)) ||
+            (b.author && b.author.toLowerCase().includes(keyword)) ||
+            (b.isbn   && b.isbn.toLowerCase().includes(keyword))
+        );
+        grid.innerHTML = filtered.length
+            ? filtered.map(buildCard).join('')
+            : `<div class="col-span-full text-center py-10 text-gray-400">ไม่พบหนังสือที่ค้นหา</div>`;
+    }
+
+    // ── Render หนังสือที่ถูกยืม ────────────────────────────
+    function renderBorrowed() {
+        const grid    = document.getElementById('borrowedGrid');
+        const keyword = document.getElementById('searchBorrowed')?.value.toLowerCase() || '';
+        const filtered = books.filter(b => b.status === 'ถูกยืม' && (
+            (b.title  && b.title.toLowerCase().includes(keyword)) ||
+            (b.author && b.author.toLowerCase().includes(keyword)) ||
+            (b.isbn   && b.isbn.toLowerCase().includes(keyword))
+        ));
+        grid.innerHTML = filtered.length
+            ? filtered.map(buildCard).join('')
+            : `<div class="col-span-full text-center py-10 text-gray-400">ไม่มีหนังสือที่ถูกยืมอยู่ในขณะนี้</div>`;
+    }
+
+    // [BUG FIX #4] Event delegation สำหรับปุ่มบน card
+    // แทนที่การใช้ inline onclick ที่ฝัง title ลงใน string
+    // วิธีนี้ปลอดภัยจาก XSS และ syntax error ทุกกรณี
+    document.addEventListener('click', function(e) {
+        const btn = e.target.closest('.card-action-btn');
+        if (!btn) return;
+        const action = btn.dataset.action;
+        const id     = btn.dataset.id;
+        if (!action || !id) return;
+        // ค้นหาหนังสือจาก books array โดยใช้ id (ไม่ต้องส่ง title ผ่าน HTML)
+        const book = books.find(b => String(b.id).replace(/[^a-zA-Z0-9_-]/g, '') === id);
+        if (!book) { console.error('card-action: book not found for id', id); return; }
+        if (action === 'borrow')  openBorrow(book.id, book.title);
+        if (action === 'return')  openReturnConfirm(book.id, book.title);
+        if (action === 'delete')  openDeleteConfirm(book.id, book.title);
+    });
+
+    // FIX #17 #18: escape HTML สำหรับแสดงใน innerHTML ป้องกัน XSS
+    function esc(str) {
+        return String(str == null ? '' : str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    // ── Modal helpers ─────────────────────────────────────
+    // [BUG FIX #8] Tailwind CDN: class "hidden flex" พร้อมกันทำให้ flex ชนะ hidden เสมอ
+    // (display:flex มี specificity สูงกว่า display:none ใน CDN version)
+    // แก้โดยใช้ style.display โดยตรง และเก็บ display type ที่ต้องการไว้
+    function openModal(id) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.classList.remove('hidden');
+        el.style.display = 'flex';
+    }
+    function closeModal(id) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.style.display = 'none';
+        el.classList.add('hidden');
+    }
+
+    // ── Date Dropdowns ────────────────────────────────────
+    const MONTHS_TH_FULL = ['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน',
+                             'กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
+
+    function initDateDropdowns() {
+        const now = new Date();
+        const dayEl   = document.getElementById('p_day');
+        const monthEl = document.getElementById('p_month');
+        const yearEl  = document.getElementById('p_year');
+
+        // วัน 1-31
+        dayEl.innerHTML = Array.from({length:31},(_,i)=>
+            `<option value="${i+1}">${i+1}</option>`).join('');
+
+        // เดือน
+        monthEl.innerHTML = MONTHS_TH_FULL.map((m,i)=>
+            `<option value="${i+1}">${m}</option>`).join('');
+
+        // FIX #12: ปีเริ่มต้น 5 ปีย้อนหลัง ถึง 2 ปีข้างหน้า (dynamic ไม่ hard-code ปีสิ้นสุด)
+        const curYear = now.getFullYear();
+        const startYear = curYear - 5;
+        const endYear = curYear + 2;
+        const years = [];
+        for (let y = startYear; y <= endYear; y++) years.push(y);
+        yearEl.innerHTML = years.map(y=>
+            `<option value="${y}">${y+543}</option>`).join('');
+
+        // ตั้งค่าวันนี้
+        dayEl.value   = now.getDate();
+        monthEl.value = now.getMonth()+1;
+        yearEl.value  = curYear;
+    }
+
+    function getSelectedDate() {
+        const d  = document.getElementById('p_day').value.padStart(2,'0');
+        const m  = document.getElementById('p_month').value.padStart(2,'0');
+        const y  = document.getElementById('p_year').value;
+        // ใช้เวลาจริง ณ ขณะที่กดยืนยัน
+        const now = new Date();
+        const hh = String(now.getHours()).padStart(2,'0');
+        const mm = String(now.getMinutes()).padStart(2,'0');
+        const ss = String(now.getSeconds()).padStart(2,'0');
+        return `${y}-${m}-${d} ${hh}:${mm}:${ss}`;
+    }
+
+    function openBorrow(id, title) {
+        document.getElementById('b_id').value    = id;
+        document.getElementById('b_title').value = title;
+        ['p_name','p_tel','p_fb','p_line','p_ig'].forEach(f => document.getElementById(f).value = '');
+        initDateDropdowns();
+        openModal('borrowModal');
+    }
+
+    // ── Submit Borrow ─────────────────────────────────────
+    async function submitBorrow() {
+        if (_isSubmitting) return;
+        _isSubmitting = true;
+        try {
+        const id    = document.getElementById('b_id').value;
+        const title = document.getElementById('b_title').value;
+        const borrower = {
+            name: document.getElementById('p_name').value.trim() || 'ไม่ระบุชื่อ',
+            tel:  document.getElementById('p_tel').value.trim()  || '-',
+            fb:   document.getElementById('p_fb').value.trim(),
+            line: document.getElementById('p_line').value.trim(),
+            ig:   document.getElementById('p_ig').value.trim()
+        };
+
+        const borrowDate = getSelectedDate();
+
+        const idx = books.findIndex(x => String(x.id) === String(id));
+        if (idx === -1) {
+            alert('เกิดข้อผิดพลาด: ไม่พบหนังสือ กรุณารีเฟรชหน้า');
+            closeModal('borrowModal');
+            await fetchBooks();
+            return;
+        }
+
+        // [BUG FIX #7] สร้าง record_id ฝั่ง client ให้ตรงกับที่จะบันทึกใน borrow.php
+        // เพื่อให้ตอนคืนสามารถ match ได้แม่นยำด้วย record_id
+        const now = new Date();
+        const pad = n => String(n).padStart(2,'0');
+        const tsStr = `${now.getFullYear()}${pad(now.getMonth()+1)}${pad(now.getDate())}${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+        const randStr = Math.random().toString(36).slice(2, 8);
+        const recordId = 'R' + tsStr + randStr;
+
+        books[idx].status           = 'ถูกยืม';
+        books[idx].last_borrower    = borrower;
+        books[idx].borrow_date      = borrowDate;
+        books[idx].active_record_id = recordId;
+
+        await postBorrow('borrow', { book_id: id, book_title: title, borrower, borrow_date: borrowDate, record_id: recordId });
+
+        closeModal('borrowModal');
+        await syncBooks();
+        } finally {
+            _isSubmitting = false;
+        }
+    }
+    // ── Return Book (ผ่าน modal ยืนยัน) ──────────────────
+    let _returnId = null, _returnTitle = null;
+    function openReturnConfirm(id, title) {
+        _returnId = id; _returnTitle = title;
+        document.getElementById('returnBookTitle').textContent = title;
+        openModal('returnModal');
+    }
+    async function confirmReturn() {
+        closeModal('returnModal');
+        const idx = books.findIndex(x => String(x.id) === String(_returnId));
+        if (idx === -1) {
+            await fetchBooks();
+            return;
+        }
+        // [BUG FIX #6] ส่ง record_id ไปด้วย เพื่อให้ borrow.php match ได้แม่นยำ
+        // เมื่อหนังสือเล่มเดียวถูกยืมหลายครั้ง จะได้ mark คืนตัวที่ถูกต้อง
+        const recordId = books[idx].active_record_id || '';
+        books[idx].status        = 'ว่าง';
+        books[idx].borrow_date   = '';
+        books[idx].active_record_id = '';
+        await postBorrow('return', { book_id: _returnId, book_title: _returnTitle, record_id: recordId });
+        await syncBooks();
+        if (currentTab === 'history') loadHistory();
+    }
+
+    // ── Delete Book (ผ่าน modal ยืนยัน) ──────────────────
+    let _deleteId = null;
+    function openDeleteConfirm(id, title) {
+        _deleteId = id;
+        document.getElementById('deleteBookTitle').textContent = title;
+        openModal('deleteModal');
+    }
+    async function confirmDelete() {
+        closeModal('deleteModal');
+        // [BUG FIX #5] ใช้ String() เปรียบเทียบเสมอ เพราะ id อาจเป็น number หรือ string
+        books = books.filter(x => String(x.id) !== String(_deleteId));
+        await syncBooks();
+    }
+
+    // ── Add Book ──────────────────────────────────────────
+    async function submitAdd() {
+        if (_isSubmitting) return;
+        _isSubmitting = true;
+        try {
+        const title  = document.getElementById('a_title').value.trim();
+        const author = document.getElementById('a_author').value.trim();
+        if (!title || !author) {
+            alert('⚠️ กรุณากรอกชื่อหนังสือและผู้แต่งก่อนบันทึก');
+            return;
+        }
+        // [BUG FIX #3] Date.now() อาจซ้ำถ้าเพิ่มหนังสือเร็วมาก
+        // ใช้ crypto.randomUUID() ถ้ามี หรือ Date.now() + random เพื่อป้องกัน id ซ้ำ
+        const newId = (typeof crypto !== 'undefined' && crypto.randomUUID)
+            ? crypto.randomUUID()
+            : Date.now() + '_' + Math.random().toString(36).slice(2, 9);
+        const newBook = {
+            id:        newId,
+            isbn:      document.getElementById('a_isbn').value.trim()   || '-',
+            title:     title,
+            author:    author,
+            publisher: document.getElementById('a_pub').value.trim()    || '-',
+            language:  document.getElementById('a_lang').value.trim()   || '-',
+            status: 'ว่าง',
+            last_borrower: { name:'', tel:'', fb:'', line:'', ig:'' }
+        };
+        books.push(newBook);
+        // clear form
+        ['a_title','a_author','a_pub','a_lang','a_isbn'].forEach(id => {
+            document.getElementById(id).value = '';
+        });
+        closeModal('addModal');
+        await syncBooks(); // รอ save + reload เสร็จก่อน render
+        } finally {
+            _isSubmitting = false;
+        }
+    }
+
+    // ── Stats ─────────────────────────────────────────────
+    let allBorrowData = [];
+    let statsChartInstance = null;
+    // MONTH_TH declared at top of script
+
+    async function loadStats() {
+        try {
+            const res = await fetch('borrow.php?filter=all&t=' + Date.now());
+            if (!res.ok) {
+                if (res.status === 401) { window.location.replace('login.php'); return; }
+                console.error('loadStats error:', res.status);
+                return;
+            }
+            const raw = await res.json();
+            allBorrowData = Array.isArray(raw) ? raw.filter(r => r && r.borrow_date) : [];
+        } catch (e) {
+            console.error('loadStats fetch error:', e);
+            return;
+        }
+
+        // สร้างรายการเดือน: 1 เดือนข้างหน้า + เดือนปัจจุบัน + 11 เดือนย้อนหลัง (รวม 13)
+        const now = new Date();
+        const months = [];
+        for (let i = -1; i < 12; i++) {
+            const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+            const key = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
+            months.push(key);
+        }
+
+        // เช็คว่าเดือนไหนมีข้อมูล เพื่อแสดง indicator
+        const monthSet = new Set();
+        allBorrowData.forEach(r => {
+            const d = new Date(r.borrow_date);
+            if (!isNaN(d)) monthSet.add(`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`);
+        });
+
+        const sel = document.getElementById('statsMonthSelect');
+        sel.innerHTML = months.map((m, idx) => {
+            const [y, mo] = m.split('-');
+            const hasData = monthSet.has(m);
+            const isNext = idx === 0;
+            const label = `${isNext ? '📅 ' : ''}${MONTH_TH[+mo-1]} ${+y+543}${hasData ? ' 📌' : ''}`;
+            return `<option value="${m}">${label}</option>`;
+        }).join('');
+        // default = เดือนปัจจุบัน (index 1)
+        sel.selectedIndex = 1;
+
+        renderStats();
+        renderMissingAlert();
+    }
+
+    // FIX #8: renderMissingAlert — แสดงรายชื่อหนังสือที่ยังไม่คืนในเดือนนั้นจริงๆ
+    function renderMissingAlert() {
+        const sel = document.getElementById('statsMonthSelect');
+        if (!sel) return;
+        const chosen = sel.value;
+        if (!chosen) return;
+        const [y, mo] = chosen.split('-');
+
+        const missing = allBorrowData.filter(r => {
+            const d = new Date(r.borrow_date);
+            return !isNaN(d) &&
+                   d.getFullYear() === +y &&
+                   d.getMonth()+1  === +mo &&
+                   !r.return_date;
+        });
+
+        let el = document.getElementById('missingAlert');
+        if (!el) {
+            el = document.createElement('div');
+            el.id = 'missingAlert';
+            const statsWrap = document.querySelector('#view-stats .bg-white');
+            if (!statsWrap) return;
+            statsWrap.insertBefore(el, statsWrap.children[2] || null);
+        }
+
+        if (!missing.length) {
+            el.innerHTML = '';
+            return;
+        }
+
+        // FIX: แสดงรายชื่อหนังสือที่ยังค้างอยู่จริง
+        const rows = missing.map(r => {
+            const name = r.borrower?.name || '-';
+            const tel  = r.borrower?.tel  || '-';
+            return `<tr class="border-t border-red-100">
+                <td class="px-3 py-2 text-red-800 font-bold">${esc(r.book_title) || '-'}</td>
+                <td class="px-3 py-2 text-red-700">${esc(name)}</td>
+                <td class="px-3 py-2 text-red-600">${esc(tel)}</td>
+                <td class="px-3 py-2 text-red-500 text-xs">${r.borrow_date ? esc(r.borrow_date.slice(0,10)) : '-'}</td>
+            </tr>`;
+        }).join('');
+
+        el.innerHTML = `
+        <div class="mt-4 bg-red-50 border border-red-200 rounded-xl p-4">
+            <h4 class="text-sm font-bold text-red-700 mb-3">⚠️ หนังสือที่ยังไม่ได้คืนในเดือนนี้ (${missing.length} เล่ม)</h4>
+            <div class="overflow-x-auto">
+                <table class="w-full text-xs">
+                    <thead><tr class="bg-red-100 text-red-800">
+                        <th class="px-3 py-2 text-left">ชื่อหนังสือ</th>
+                        <th class="px-3 py-2 text-left">ผู้ยืม</th>
+                        <th class="px-3 py-2 text-left">เบอร์โทร</th>
+                        <th class="px-3 py-2 text-left">วันที่ยืม</th>
+                    </tr></thead>
+                    <tbody>${rows}</tbody>
+                </table>
+            </div>
+        </div>`;
+    }
+
+    function renderStats() {
+        const sel = document.getElementById('statsMonthSelect');
+        const chosen = sel.value; // "YYYY-MM"
+        if (!chosen) return;
+
+        renderMissingAlert();
+
+        const [y, mo] = chosen.split('-');
+        const label = `${MONTH_TH[+mo-1]} ${+y+543}`;
+
+        // กรองเฉพาะเดือนที่เลือก
+        const filtered = allBorrowData.filter(r => {
+            const d = new Date(r.borrow_date);
+            return !isNaN(d) &&
+                   d.getFullYear() === +y &&
+                   d.getMonth()+1  === +mo;
+        });
+
+        // นับจำนวนการยืมต่อหนังสือ
+        const countMap = {};
+        filtered.forEach(r => {
+            const key = r.book_title || `Book #${r.book_id}`;
+            countMap[key] = (countMap[key] || 0) + 1;
+        });
+
+        // เรียงและเอา Top 5
+        const top5 = Object.entries(countMap)
+            .sort((a,b) => b[1]-a[1])
+            .slice(0, 5);
+
+        const total = top5.reduce((s,[,v]) => s+v, 0);
+        const colors = ['#f59e0b','#fb923c','#a78bfa','#34d399','#60a5fa'];
+        const darkColors = ['#d97706','#ea580c','#7c3aed','#059669','#2563eb'];
+
+        // ── กราฟแท่ง ─────────────────────────────────────
+        const ctx = document.getElementById('statsChart').getContext('2d');
+        if (statsChartInstance) statsChartInstance.destroy();
+
+        statsChartInstance = new Chart(ctx, {
+            type: 'bar',
+            data: {
+                labels: top5.map(([t]) => t.length > 22 ? t.slice(0,22)+'…' : t),
+                datasets: [{
+                    label: 'จำนวนครั้งที่ยืม',
+                    data: top5.map(([,v]) => v),
+                    backgroundColor: colors,
+                    borderColor: darkColors,
+                    borderWidth: 2,
+                    borderRadius: 10,
+                    borderSkipped: false,
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { display: false },
+                    title: {
+                        display: true,
+                        text: `🏆 Top 5 หนังสือยืมมากที่สุด — ${label}`,
+                        font: { size: 15, weight: 'bold', family: 'Mitr' },
+                        color: '#92400e',
+                        padding: { bottom: 16 }
+                    },
+                    tooltip: {
+                        callbacks: {
+                            label: ctx => ` ยืม ${ctx.raw} ครั้ง`
+                        }
+                    }
+                },
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        ticks: { stepSize: 1, font: { family:'Mitr' } },
+                        grid: { color: '#fef3c7' }
+                    },
+                    x: {
+                        ticks: { font: { family:'Mitr', size:11 } },
+                        grid: { display: false }
+                    }
+                }
+            }
+        });
+
+        // ── ตาราง ─────────────────────────────────────────
+        const tbody = document.getElementById('statsTableBody');
+        if (!top5.length) {
+            tbody.innerHTML = `<tr><td colspan="4" class="text-center py-8 text-gray-400">ไม่มีข้อมูลการยืมในเดือนนี้</td></tr>`;
+            return;
+        }
+        const medals = ['🥇','🥈','🥉','4️⃣','5️⃣'];
+        tbody.innerHTML = top5.map(([title, count], i) => {
+            const pct = total ? Math.round(count/total*100) : 0;
+            return `<tr class="border-t border-yellow-50 hover:bg-yellow-50 transition">
+                <td class="px-4 py-3 text-center text-xl">${medals[i]}</td>
+                <td class="px-4 py-3 font-bold text-amber-900">${esc(title)}</td>
+                <td class="px-4 py-3 text-center">
+                    <span class="inline-block px-3 py-1 rounded-full text-white text-xs font-bold" style="background:${colors[i]}">${count} ครั้ง</span>
+                </td>
+                <td class="px-4 py-3 min-w-[160px]">
+                    <div class="flex items-center gap-2">
+                        <div class="flex-1 bg-gray-100 rounded-full h-2.5 overflow-hidden">
+                            <div class="h-2.5 rounded-full" style="width:${pct}%;background:${colors[i]}"></div>
+                        </div>
+                        <span class="text-xs text-gray-500 w-8 text-right">${pct}%</span>
+                    </div>
+                </td>
+            </tr>`;
+        }).join('');
+    }
+
+    // ── Init ──────────────────────────────────────────────
+    // [BUG FIX #9] เพิ่ม safety timeout: ถ้า checkAuth ใช้เวลานานเกิน 8 วินาที
+    // (เช่น hosting ตอบช้า) ให้คืน visibility กลับ ไม่งั้นหน้าจะขาวค้างตลอด
+    document.body.style.visibility = 'hidden';
+    const _visibilityTimer = setTimeout(() => {
+        document.body.style.visibility = '';
+    }, 8000);
+
+    checkAuth().then(ok => {
+        clearTimeout(_visibilityTimer);
+        if (ok) {
+            document.body.style.visibility = '';
+            fetchBooks();
+            startAuthPolling();
+        }
+        // ถ้าไม่ผ่าน checkAuth จะ redirect ไป login.php เอง (visibility ไม่สำคัญ)
+    }).catch(() => {
+        clearTimeout(_visibilityTimer);
+        document.body.style.visibility = '';
+    });
+
+    // [BUG FIX #10] กด ESC เพื่อปิด modal ได้
+    document.addEventListener('keydown', function(e) {
+        if (e.key !== 'Escape') return;
+        // [BUG FIX #10] modal ใช้ classList.hidden ไม่ใช่ style.display
+        ['borrowModal','returnModal','deleteModal','addModal'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el && !el.classList.contains('hidden')) closeModal(id);
+        });
+    });
+</script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+[
+    {
+        "username": "admin",
+        "password": "$2y$12$e7NIRg232b5TWA6LRnM7F.cG637GNiysZTgjlYLWm1FXY1PjvUlqq",
+        "display_name": "ผู้ดูแลระบบ",
+        "role": "admin"
+    }
+]
